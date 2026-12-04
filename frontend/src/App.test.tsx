@@ -93,6 +93,8 @@ function mockApiResponses() {
     '/api/v1/forecasts?horizon=30': { forecasts: [] },
     '/api/v1/reorder-suggestions?onlyNeeded=false': { suggestions: [] },
     '/api/v1/purchase-orders': { purchaseOrders: [] },
+    '/api/v1/purchase-requests': { requests: [] },
+    '/api/v1/sales-orders?limit=40': { orders: [] },
     '/api/v1/suppliers': { suppliers: [] },
     '/api/v1/alerts': { alerts: [] },
     '/api/v1/dead-stock': { findings: [], total_locked_capital: 0 },
@@ -136,5 +138,21 @@ describe('StockPilot Frontend App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Record Movement/i }));
     expect(screen.getByRole('heading', { name: 'Record Inventory Movement' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Initial Data Upload/i }));
+    expect(
+      screen.getByRole('heading', { name: /Upload Your Initial Inventory & Supply Chain CSVs/i }),
+    ).toBeInTheDocument();
+
+    const roleSelect = screen.getByLabelText(/Active User Role/i);
+    fireEvent.change(roleSelect, { target: { value: 'sales' } });
+    expect(screen.getByRole('heading', { name: /Customer Order Checkout/i })).toBeInTheDocument();
+
+    fireEvent.change(roleSelect, { target: { value: 'staff' } });
+    expect(screen.getByRole('heading', { name: /Set Manual Reorder Policy/i })).toBeInTheDocument();
+
+    fireEvent.change(roleSelect, { target: { value: 'supplier' } });
+    expect(screen.getByRole('heading', { name: /Supplier Fulfillment & Dispatch Portal/i })).toBeInTheDocument();
   });
 });

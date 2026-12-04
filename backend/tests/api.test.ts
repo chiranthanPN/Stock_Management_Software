@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { pool } from '../src/db/pool.js';
 import { recordStockMovement, transferStock } from '../src/services/inventoryService.js';
+import { parseCsvPayloadToBundle, parseCsvRecords } from '../src/services/importService.js';
 import {
   createPurchaseOrder,
   receivePurchaseOrder,
@@ -54,6 +55,54 @@ describe('StockPilot API & Validation', () => {
     if (res.status === 400) {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     }
+  });
+
+  it('parses CSV upload records with quoted commas and validates empty import payloads', async () => {
+    const rows = parseCsvRecords(
+      'code,name,city,state,capacity_units\n"WH-01","Hub, South",Bengaluru,Karnataka,45000\n',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe('Hub, South');
+
+    const bundle = parseCsvPayloadToBundle({
+      warehousesCsv: 'code,name,city,state,capacity_units\nWH-01,Main Hub,Bengaluru,KA,50000',
+      inventoryCsv:
+        'sku,name,category,unit_cost,selling_price,warehouse_code,opening_qty\nSKU-1,Item A,Retail,10,20,WH-01,25',
+    });
+    expect(bundle.warehouses?.[0].code).toBe('WH-01');
+    expect(bundle.inventory?.[0].openingQty).toBe(25);
+
+    const emptyRes = await request(app).post('/api/v1/import/csv').send({});
+    expect(emptyRes.status).toBe(400);
+    expect(emptyRes.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('validates multi-role sales order, purchase request, manual policy, and supplier dispatch payloads', async () => {
+    const soRes = await request(app).post('/api/v1/sales-orders').send({
+      warehouseId: 'bad',
+      customerName: '',
+      items: [],
+    });
+    expect(soRes.status).toBe(400);
+
+    const prRes = await request(app).post('/api/v1/purchase-requests').send({
+      warehouseId: 'bad',
+      requestedBy: '',
+      items: [],
+    });
+    expect(prRes.status).toBe(400);
+
+    const polRes = await request(app).put('/api/v1/reorder-policies/manual').send({
+      productId: 'bad',
+      safetyStock: -1,
+    });
+    expect(polRes.status).toBe(400);
+
+    const dispRes = await request(app).post('/api/v1/supplier-portal/dispatch').send({
+      purchaseOrderId: 'bad',
+      carrierName: '',
+    });
+    expect(dispRes.status).toBe(400);
   });
 });
 

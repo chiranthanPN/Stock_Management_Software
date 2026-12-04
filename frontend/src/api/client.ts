@@ -1,14 +1,18 @@
 import type {
   AlertItem,
   CentralizedInventoryItem,
+  CustomerOrder,
   DashboardSummary,
   DeadStockFinding,
   DemandForecast,
   InventoryBatch,
   Product,
   PurchaseOrder,
+  PurchaseRequest,
   ReorderSuggestion,
   StockMovement,
+  SupplierDispatch,
+  SupplierPortalOrder,
   SupplierScorecard,
   SystemHealth,
   Warehouse,
@@ -206,5 +210,158 @@ export const api = {
     requestJson<{ alert: AlertItem }>(`${BASE}/alerts/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+
+  getImportTemplateUrl: (kind: 'warehouses' | 'suppliers' | 'inventory' | 'sales') =>
+    `${BASE}/import/template/${kind}`,
+
+  importCsvFiles: (payload: {
+    warehousesCsv?: string;
+    suppliersCsv?: string;
+    inventoryCsv?: string;
+    salesCsv?: string;
+    runForecasts?: boolean;
+  }) =>
+    requestJson<{
+      warehousesUpserted: number;
+      suppliersUpserted: number;
+      productsUpserted: number;
+      batchesAdded: number;
+      salesRowsUpserted: number;
+      forecastTriggered: boolean;
+    }>(`${BASE}/import/csv`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  importBundle: (payload: {
+    warehouses?: Array<{
+      code: string;
+      name: string;
+      city: string;
+      state: string;
+      capacityUnits?: number;
+    }>;
+    suppliers?: Array<{
+      code: string;
+      name: string;
+      contactEmail: string;
+      phone: string;
+      city: string;
+      paymentTermsDays?: number;
+    }>;
+    inventory?: Array<{
+      sku: string;
+      name: string;
+      category: string;
+      unitOfMeasure?: string;
+      unitCost: number;
+      sellingPrice: number;
+      shelfLifeDays?: number | null;
+      warehouseCode?: string;
+      batchNumber?: string;
+      expiryDate?: string | null;
+      openingQty?: number;
+      supplierCode?: string;
+      promisedLeadTimeDays?: number;
+      moq?: number;
+      packSize?: number;
+    }>;
+    runForecasts?: boolean;
+  }) =>
+    requestJson<{
+      warehousesUpserted: number;
+      suppliersUpserted: number;
+      productsUpserted: number;
+      batchesAdded: number;
+      salesRowsUpserted: number;
+      forecastTriggered: boolean;
+    }>(`${BASE}/import/bundle`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  resetAllData: () =>
+    requestJson<{ reset: boolean }>(`${BASE}/admin/reset`, {
+      method: 'DELETE',
+    }),
+
+  getSalesOrders: (limit = 40) =>
+    requestJson<{ orders: CustomerOrder[] }>(`${BASE}/sales-orders?limit=${limit}`),
+
+  createSalesOrder: (payload: {
+    warehouseId: string;
+    customerName: string;
+    customerContact?: string;
+    channel: 'POS' | 'B2B' | 'ONLINE';
+    createdBy?: string;
+    items: Array<{ productId: string; quantity: number }>;
+  }) =>
+    requestJson<{ order: CustomerOrder }>(`${BASE}/sales-orders`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getPurchaseRequests: (status?: string) =>
+    requestJson<{ requests: PurchaseRequest[] }>(
+      `${BASE}/purchase-requests${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
+
+  createPurchaseRequest: (payload: {
+    warehouseId: string;
+    preferredSupplierId?: string | null;
+    requestedBy: string;
+    priority: 'URGENT' | 'NORMAL';
+    notes?: string;
+    items: Array<{ productId: string; requestedQty: number; reason?: string }>;
+  }) =>
+    requestJson<{ request: PurchaseRequest }>(`${BASE}/purchase-requests`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  convertPurchaseRequest: (id: string, supplierId?: string, actor = 'manager') =>
+    requestJson<{ purchaseOrder: PurchaseOrder }>(`${BASE}/purchase-requests/${id}/convert`, {
+      method: 'POST',
+      body: JSON.stringify({ supplierId, actor }),
+    }),
+
+  rejectPurchaseRequest: (id: string) =>
+    requestJson<{ request: PurchaseRequest }>(`${BASE}/purchase-requests/${id}/reject`, {
+      method: 'POST',
+    }),
+
+  upsertManualReorderPolicy: (payload: {
+    productId: string;
+    warehouseId: string;
+    preferredSupplierId?: string | null;
+    safetyStock: number;
+    reorderPoint: number;
+    suggestedOrderQty: number;
+    actor?: string;
+    notes?: string;
+  }) =>
+    requestJson<{ recommendation: ReorderSuggestion }>(`${BASE}/reorder-policies/manual`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getSupplierPortalOrders: (supplierId: string) =>
+    requestJson<{ supplier: SupplierScorecard; orders: SupplierPortalOrder[] }>(
+      `${BASE}/supplier-portal/${supplierId}/orders`,
+    ),
+
+  submitSupplierDispatch: (payload: {
+    purchaseOrderId: string;
+    supplierId: string;
+    carrierName: string;
+    trackingNumber: string;
+    estimatedArrivalDate?: string;
+    dispatchedBy?: string;
+    notes?: string;
+  }) =>
+    requestJson<{ dispatch: SupplierDispatch }>(`${BASE}/supplier-portal/dispatch`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };

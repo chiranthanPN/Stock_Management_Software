@@ -230,8 +230,8 @@ export async function refreshForecastsFromMl(filters?: {
         `INSERT INTO reorder_recommendations (
            product_id, warehouse_id, preferred_supplier_id, safety_stock,
            reorder_point, eoq, suggested_order_qty, available_qty, on_order_qty,
-           inventory_position, days_of_cover, needs_reorder, rationale, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, NOW())
+           inventory_position, days_of_cover, needs_reorder, source, rationale, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'ML', $13::jsonb, NOW())
          ON CONFLICT (product_id, warehouse_id)
          DO UPDATE SET
            preferred_supplier_id = EXCLUDED.preferred_supplier_id,
@@ -244,6 +244,7 @@ export async function refreshForecastsFromMl(filters?: {
            inventory_position = EXCLUDED.inventory_position,
            days_of_cover = EXCLUDED.days_of_cover,
            needs_reorder = EXCLUDED.needs_reorder,
+           source = 'ML',
            rationale = EXCLUDED.rationale,
            updated_at = NOW()`,
         [

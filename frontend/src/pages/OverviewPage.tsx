@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Boxes, Cpu, IndianRupee, ShoppingCart, Truck } from 'lucide-react';
+import { Activity, AlertTriangle, Boxes, Cpu, IndianRupee, ShoppingCart, Truck, UploadCloud } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
 import type {
   AlertItem,
@@ -17,7 +17,7 @@ interface OverviewPageProps {
   onRefreshForecasts: () => void;
   onAutoGeneratePos: () => void;
   onScanAlerts: () => void;
-  onNavigate: (tab: 'inventory' | 'forecasting' | 'procurement' | 'suppliers') => void;
+  onNavigate: (tab: 'import' | 'inventory' | 'forecasting' | 'procurement' | 'suppliers') => void;
 }
 
 export function OverviewPage({
@@ -37,6 +37,27 @@ export function OverviewPage({
 
   return (
     <>
+      {warehouses.length === 0 && (
+        <section className="card" aria-label="Initial workspace setup">
+          <div className="card-header" style={{ marginBlockEnd: 0 }}>
+            <div>
+              <h2 className="card-title">Welcome to StockPilot — Upload Your Initial Data</h2>
+              <p className="hint" style={{ margin: '0.2rem 0 0' }}>
+                Your workspace starts empty. Upload CSV spreadsheets or enter your warehouses, suppliers, opening stock, and past sales directly.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onNavigate('import')}
+            >
+              <UploadCloud size={16} aria-hidden="true" />
+              <span>Upload Initial Data</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       <section className="card" aria-label="Quick supply chain actions">
         <div className="card-header" style={{ marginBlockEnd: 0 }}>
           <div>

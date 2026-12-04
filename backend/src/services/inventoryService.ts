@@ -550,6 +550,7 @@ export async function getCentralizedInventory(filters?: {
       rr.suggested_order_qty,
       rr.days_of_cover::float8,
       COALESCE(rr.needs_reorder, FALSE) AS needs_reorder,
+      COALESCE(rr.source, 'NONE') AS policy_source,
       df.predicted_daily_demand::float8,
       df.model_name
     FROM products p

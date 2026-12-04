@@ -140,13 +140,68 @@ def ensure_dependencies() -> None:
         run_sync([NPM_BIN, "--prefix", str(FRONTEND_DIR), "install"])
 
 
+def is_docker_running() -> bool:
+    res = subprocess.run(
+        ["docker", "info"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    return res.returncode == 0
+
+
+def start_docker_desktop() -> None:
+    log("runner", "Docker daemon is stopped. Starting Docker Desktop...")
+    res = subprocess.run(
+        ["docker", "desktop", "start"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if is_docker_running():
+        log("runner", "Docker Desktop is ready")
+        return
+
+    if res.returncode != 0 or IS_WINDOWS:
+        candidates: list[Path] = []
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            candidates.append(Path(local_app_data) / "Programs" / "DockerDesktop" / "Docker Desktop.exe")
+        docker_bin = shutil.which("docker")
+        if docker_bin:
+            candidates.append(Path(docker_bin).resolve().parents[2] / "Docker Desktop.exe")
+        candidates.append(Path(r"C:\Program Files\Docker\Docker\Docker Desktop.exe"))
+
+        for exe in candidates:
+            if exe.exists():
+                subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                break
+
+    deadline = time.monotonic() + 120.0
+    last_log = 0.0
+    while time.monotonic() < deadline:
+        if is_docker_running():
+            log("runner", "Docker Desktop is ready")
+            return
+        now = time.monotonic()
+        if now - last_log >= 10.0:
+            log("runner", "Waiting for Docker Desktop engine...")
+            last_log = now
+        time.sleep(2.0)
+
+    raise RuntimeError(
+        "Docker daemon did not become ready in time. Please open Docker Desktop manually, or pass --skip-db to use an external PostgreSQL instance."
+    )
+
+
 def ensure_postgres_running() -> None:
-    try:
-        run_sync(["docker", "info"], check=True)
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+    if shutil.which("docker") is None:
         raise RuntimeError(
-            "Docker daemon is not reachable. Start Docker Desktop first, or pass --skip-db to use an external PostgreSQL instance."
-        ) from exc
+            "Docker CLI not found. Install Docker Desktop or pass --skip-db to use an external PostgreSQL instance."
+        )
+
+    if not is_docker_running():
+        start_docker_desktop()
 
     log("runner", "Starting PostgreSQL container via docker compose...")
     run_sync(["docker", "compose", "up", "-d", "postgres"], cwd=ROOT)
@@ -220,12 +275,6 @@ def main() -> int:
     if args.test:
         return run_all_tests()
 
-    ensure_env_file()
-    ensure_dependencies()
-
-    if not args.skip_db:
-        ensure_postgres_running()
-
     processes: list[tuple[str, subprocess.Popen[str]]] = []
 
     def cleanup(*_args: object) -> None:
@@ -239,6 +288,11 @@ def main() -> int:
         signal.signal(signal.SIGTERM, cleanup)
 
     try:
+        ensure_env_file()
+        ensure_dependencies()
+
+        if not args.skip_db:
+            ensure_postgres_running()
         # 1. Start Python ML service first so seed can generate Scikit-learn forecasts immediately.
         log("runner", "Starting Python Scikit-learn ML service on :8000...")
         ml_proc = start_service(
@@ -249,15 +303,17 @@ def main() -> int:
         processes.append(("ml-service", ml_proc))
         wait_for_http("http://127.0.0.1:8000/health", "ML Service", proc=ml_proc)
 
-        # 2. Run PostgreSQL migrations & seed if empty or --seed requested.
+        # 2. Run PostgreSQL migrations & optionally seed sample data only when --seed is passed.
         log("runner", "Running PostgreSQL migrations...")
         run_sync([NPM_BIN, "--prefix", str(BACKEND_DIR), "run", "migrate"])
 
-        if args.seed or is_database_empty():
-            log("runner", "Seeding StockPilot database and generating ML forecasts...")
+        if args.seed:
+            log("runner", "Seeding sample MSME data and generating ML forecasts...")
             run_sync([NPM_BIN, "--prefix", str(BACKEND_DIR), "run", "seed"])
+        elif is_database_empty():
+            log("runner", "Database is empty — ready for your initial data upload at http://localhost:5173 (or pass --seed for sample data).")
         else:
-            log("runner", "Database already populated (pass --seed to reset sample data).")
+            log("runner", "Using existing PostgreSQL data (pass --seed to reset with sample data).")
 
         # 3. Start Node.js API server.
         log("runner", "Starting Node.js TypeScript API on :4000...")

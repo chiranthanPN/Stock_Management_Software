@@ -3,11 +3,18 @@ import { Check, PackageCheck, Plus, Send, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
 import { ModalDialog } from '../components/ModalDialog';
 import { StatusBadge } from '../components/StatusBadge';
-import type { Product, PurchaseOrder, SupplierScorecard, Warehouse } from '../types/api';
+import type {
+  Product,
+  PurchaseOrder,
+  PurchaseRequest,
+  SupplierScorecard,
+  Warehouse,
+} from '../types/api';
 import { formatCurrency, formatDate } from '../utils/format';
 
 interface ProcurementPageProps {
   purchaseOrders: PurchaseOrder[];
+  purchaseRequests: PurchaseRequest[];
   suppliers: SupplierScorecard[];
   warehouses: Warehouse[];
   products: Product[];
@@ -18,6 +25,7 @@ interface ProcurementPageProps {
 
 export function ProcurementPage({
   purchaseOrders,
+  purchaseRequests,
   suppliers,
   warehouses,
   products,
@@ -139,8 +147,110 @@ export function ProcurementPage({
     return 'neutral';
   };
 
+  const pendingRequests = purchaseRequests.filter((r) => r.status === 'PENDING');
+
+  const handleConvertRequest = async (req: PurchaseRequest) => {
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      const res = await api.convertPurchaseRequest(
+        req.id,
+        req.preferred_supplier_id ?? suppliers[0]?.id,
+      );
+      await onMutated(
+        `Converted ${req.request_number} into Draft PO ${res.purchaseOrder.po_number}.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to convert request');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRejectRequest = async (reqId: string) => {
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await api.rejectPurchaseRequest(reqId);
+      await onMutated('Marked purchase request as REJECTED.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to reject request');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <>
+      {pendingRequests.length > 0 && (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">
+                Pending Staff Replenishment Requests ({pendingRequests.length})
+              </h2>
+              <p className="hint" style={{ margin: '0.2rem 0 0' }}>
+                Human-submitted requests from Warehouse Staff ready to convert into Purchase Orders.
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gap: '0.65rem' }}>
+            {pendingRequests.map((req) => (
+              <div
+                key={req.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '8px',
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <strong>{req.request_number}</strong>
+                    <StatusBadge
+                      tone={req.priority === 'URGENT' ? 'danger' : 'warn'}
+                      label={req.priority}
+                    />
+                    <span className="hint">
+                      {req.warehouse_code} · Requested by {req.requested_by}
+                    </span>
+                  </div>
+                  <div className="hint" style={{ marginBlockStart: '0.2rem' }}>
+                    {req.items.map((it) => `${it.sku} × ${it.requested_qty}`).join(', ')}
+                    {req.notes ? ` · "${req.notes}"` : ''}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={submitting}
+                    onClick={() => handleConvertRequest(req)}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                    <span>Convert to PO</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    disabled={submitting}
+                    onClick={() => handleRejectRequest(req.id)}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <div className="card-header">
           <div>

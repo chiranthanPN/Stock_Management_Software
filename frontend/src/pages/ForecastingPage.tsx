@@ -128,12 +128,16 @@ export function ForecastingPage({
       type: 'number',
       align: 'end',
       sortValue: (r) => r.suggested_order_qty,
-      render: (r) =>
-        r.needs_reorder ? (
-          <StatusBadge tone="warn" label={`Order ${r.suggested_order_qty}`} />
-        ) : (
-          <StatusBadge tone="ok" label="Sufficient" />
-        ),
+      render: (r) => (
+        <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
+          <span className="badge">{r.source ?? 'ML'}</span>
+          {r.needs_reorder ? (
+            <StatusBadge tone="warn" label={`Order ${r.suggested_order_qty}`} />
+          ) : (
+            <StatusBadge tone="ok" label="Sufficient" />
+          )}
+        </div>
+      ),
     },
     {
       key: 'why',

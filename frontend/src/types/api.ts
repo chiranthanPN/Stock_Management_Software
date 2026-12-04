@@ -78,6 +78,7 @@ export interface CentralizedInventoryItem {
   suggested_order_qty: number | null;
   days_of_cover: number | null;
   needs_reorder: boolean;
+  policy_source?: 'ML' | 'MANUAL' | 'NONE';
   predicted_daily_demand: number | null;
   model_name: string | null;
 }
@@ -159,6 +160,7 @@ export interface ReorderSuggestion {
   inventory_position: number;
   days_of_cover: number | null;
   needs_reorder: boolean;
+  source?: 'ML' | 'MANUAL';
   rationale: {
     predicted_daily_demand?: number;
     demand_std?: number;
@@ -261,4 +263,72 @@ export interface SystemHealth {
   status: 'ok' | 'degraded' | 'error';
   database: 'up' | 'down';
   mlService: 'up' | 'down';
+}
+
+export interface CustomerOrder {
+  id: string;
+  order_number: string;
+  warehouse_id: string;
+  warehouse_code: string;
+  warehouse_name: string;
+  customer_name: string;
+  customer_contact: string | null;
+  channel: 'POS' | 'B2B' | 'ONLINE';
+  status: string;
+  total_amount: number;
+  created_by: string;
+  created_at: string;
+  items: Array<{
+    id: string;
+    product_id: string;
+    sku: string;
+    product_name: string;
+    quantity: number;
+    unit_price: number;
+    line_total: number;
+  }>;
+}
+
+export interface PurchaseRequest {
+  id: string;
+  request_number: string;
+  warehouse_id: string;
+  warehouse_code: string;
+  warehouse_name: string;
+  preferred_supplier_id: string | null;
+  supplier_code: string | null;
+  supplier_name: string | null;
+  requested_by: string;
+  priority: 'URGENT' | 'NORMAL';
+  status: 'PENDING' | 'CONVERTED_TO_PO' | 'REJECTED';
+  notes: string | null;
+  converted_po_id: string | null;
+  converted_po_number: string | null;
+  created_at: string;
+  items: Array<{
+    id: string;
+    product_id: string;
+    sku: string;
+    product_name: string;
+    unit_cost: number;
+    requested_qty: number;
+    reason: string | null;
+  }>;
+}
+
+export interface SupplierDispatch {
+  id: string;
+  dispatch_number: string;
+  purchase_order_id: string;
+  carrier_name: string;
+  tracking_number: string;
+  estimated_arrival_date: string | null;
+  dispatched_by: string;
+  notes: string | null;
+  dispatched_at: string;
+}
+
+export interface SupplierPortalOrder extends PurchaseOrder {
+  warehouse_city: string;
+  dispatches: SupplierDispatch[];
 }

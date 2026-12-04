@@ -2,30 +2,40 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   BellRing,
   Boxes,
+  ClipboardList,
   Cpu,
   LayoutDashboard,
   Package,
   RefreshCw,
+  ShoppingBag,
   ShoppingCart,
   Truck,
+  UploadCloud,
+  UserCheck,
 } from 'lucide-react';
 import { api } from './api/client';
 import { StatusBadge } from './components/StatusBadge';
 import { ThemeToggle } from './components/ThemeToggle';
 import { ForecastingPage } from './pages/ForecastingPage';
+import { ImportDataPage } from './pages/ImportDataPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ProcurementPage } from './pages/ProcurementPage';
+import { SalesCounterPage } from './pages/SalesCounterPage';
+import { StaffReplenishmentPage } from './pages/StaffReplenishmentPage';
+import { SupplierPortalPage } from './pages/SupplierPortalPage';
 import { SuppliersAlertsPage } from './pages/SuppliersAlertsPage';
 import type {
   AlertItem,
   CentralizedInventoryItem,
+  CustomerOrder,
   DashboardSummary,
   DeadStockFinding,
   DemandForecast,
   InventoryBatch,
   Product,
   PurchaseOrder,
+  PurchaseRequest,
   ReorderSuggestion,
   StockMovement,
   SupplierScorecard,
@@ -33,9 +43,21 @@ import type {
   Warehouse,
 } from './types/api';
 
-type NavTab = 'overview' | 'inventory' | 'forecasting' | 'procurement' | 'suppliers';
+type UserRole = 'manager' | 'sales' | 'staff' | 'supplier';
+type NavTab =
+  | 'overview'
+  | 'import'
+  | 'inventory'
+  | 'forecasting'
+  | 'procurement'
+  | 'suppliers'
+  | 'sales-counter'
+  | 'staff-replenish'
+  | 'supplier-portal';
 
 export function App() {
+  const [role, setRole] = useState<UserRole>('manager');
+  const [operatorName, setOperatorName] = useState('Operations Lead');
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [horizon, setHorizon] = useState<number>(30);
   const [loading, setLoading] = useState(true);
@@ -55,6 +77,8 @@ export function App() {
   const [deadStock, setDeadStock] = useState<DeadStockFinding[]>([]);
   const [deadStockCapital, setDeadStockCapital] = useState(0);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [salesOrders, setSalesOrders] = useState<CustomerOrder[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierScorecard[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
 
@@ -79,6 +103,8 @@ export function App() {
         fcRes,
         sugRes,
         poRes,
+        prRes,
+        soRes,
         supRes,
         alRes,
       ] = await Promise.all([
@@ -92,6 +118,8 @@ export function App() {
         api.getForecasts(selectedHorizon),
         api.getReorderSuggestions(false),
         api.getPurchaseOrders(),
+        api.getPurchaseRequests(),
+        api.getSalesOrders(40),
         api.getSuppliers(),
         api.getAlerts(),
       ]);
@@ -106,6 +134,8 @@ export function App() {
       setForecasts(fcRes.forecasts);
       setSuggestions(sugRes.suggestions);
       setPurchaseOrders(poRes.purchaseOrders);
+      setPurchaseRequests(prRes.requests);
+      setSalesOrders(soRes.orders);
       setSuppliers(supRes.suppliers);
       setAlerts(alRes.alerts);
 
@@ -186,15 +216,52 @@ export function App() {
   };
 
   const openAlertsCount = alerts.filter((a) => a.status !== 'RESOLVED').length;
+  const pendingReqCount = purchaseRequests.filter((r) => r.status === 'PENDING').length;
 
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }> = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'inventory', label: 'Inventory & Ledger', icon: Boxes },
-    { id: 'forecasting', label: 'ML Forecasts & Dead Stock', icon: Cpu },
-    { id: 'procurement', label: 'Purchase Orders', icon: ShoppingCart },
-    { id: 'suppliers', label: 'Suppliers & Alerts', icon: Truck, badge: openAlertsCount || undefined },
-  ];
+  const switchRole = (nextRole: UserRole) => {
+    setRole(nextRole);
+    if (nextRole === 'sales') {
+      setOperatorName('Sales Counter');
+      setActiveTab('sales-counter');
+    } else if (nextRole === 'staff') {
+      setOperatorName('Warehouse Staff');
+      setActiveTab('staff-replenish');
+    } else if (nextRole === 'supplier') {
+      setOperatorName('Supplier Partner');
+      setActiveTab('supplier-portal');
+    } else {
+      setOperatorName('Operations Lead');
+      setActiveTab('overview');
+    }
+  };
 
+  const navByRole: Record<
+    UserRole,
+    Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }>
+  > = {
+    manager: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'import', label: 'Initial Data Upload', icon: UploadCloud },
+      { id: 'inventory', label: 'Inventory & Ledger', icon: Boxes },
+      { id: 'forecasting', label: 'ML Forecasts & Dead Stock', icon: Cpu },
+      { id: 'procurement', label: 'Purchase Orders', icon: ShoppingCart, badge: pendingReqCount || undefined },
+      { id: 'suppliers', label: 'Suppliers & Alerts', icon: Truck, badge: openAlertsCount || undefined },
+    ],
+    sales: [
+      { id: 'sales-counter', label: 'Sales Counter (POS)', icon: ShoppingBag },
+      { id: 'inventory', label: 'Available Stock', icon: Boxes },
+    ],
+    staff: [
+      { id: 'staff-replenish', label: 'Manual Reorder & Requests', icon: ClipboardList },
+      { id: 'inventory', label: 'Inventory & Transfers', icon: Boxes },
+      { id: 'import', label: 'Initial Data Upload', icon: UploadCloud },
+    ],
+    supplier: [
+      { id: 'supplier-portal', label: 'Supplier Dispatch Portal', icon: Truck },
+    ],
+  };
+
+  const navItems = navByRole[role];
   const pageTitle = navItems.find((n) => n.id === activeTab)?.label ?? 'StockPilot';
 
   return (
@@ -207,6 +274,40 @@ export function App() {
           <div>
             <p className="brand-title">StockPilot</p>
             <p className="brand-sub">MSME Supply Chain BI</p>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gap: '0.5rem',
+            padding: '0.65rem',
+            borderRadius: '10px',
+            background: 'var(--surface-alt)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          <div className="field" style={{ minInlineSize: 0 }}>
+            <label htmlFor="role-select">Active User Role</label>
+            <select
+              id="role-select"
+              value={role}
+              onChange={(e) => switchRole(e.target.value as UserRole)}
+            >
+              <option value="manager">Operations Manager</option>
+              <option value="sales">Sales Counter (Orders)</option>
+              <option value="staff">Warehouse Staff (Manual)</option>
+              <option value="supplier">Supplier Portal</option>
+            </select>
+          </div>
+          <div className="field" style={{ minInlineSize: 0 }}>
+            <label htmlFor="operator-name">Acting As</label>
+            <input
+              id="operator-name"
+              type="text"
+              value={operatorName}
+              onChange={(e) => setOperatorName(e.target.value)}
+            />
           </div>
         </div>
 
@@ -253,10 +354,17 @@ export function App() {
       <header className="topbar">
         <h1 className="topbar-title">{pageTitle}</h1>
         <div className="topbar-actions">
+          <span className="badge">
+            <UserCheck size={14} aria-hidden="true" />
+            <span>{operatorName || role}</span>
+          </span>
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setActiveTab('suppliers')}
+            onClick={() => {
+              setRole('manager');
+              setActiveTab('suppliers');
+            }}
             aria-label={`View ${openAlertsCount} open alerts`}
           >
             <BellRing size={15} aria-hidden="true" />
@@ -315,6 +423,14 @@ export function App() {
               />
             )}
 
+            {activeTab === 'import' && (
+              <ImportDataPage
+                warehouses={warehouses}
+                suppliers={suppliers}
+                onMutated={handleMutated}
+              />
+            )}
+
             {activeTab === 'inventory' && (
               <InventoryPage
                 inventory={inventory}
@@ -354,6 +470,7 @@ export function App() {
             {activeTab === 'procurement' && (
               <ProcurementPage
                 purchaseOrders={purchaseOrders}
+                purchaseRequests={purchaseRequests}
                 suppliers={suppliers}
                 warehouses={warehouses}
                 products={products}
@@ -369,6 +486,36 @@ export function App() {
                 alerts={alerts}
                 busyAction={busyAction}
                 onScanAlerts={handleScanAlerts}
+                onMutated={handleMutated}
+              />
+            )}
+
+            {activeTab === 'sales-counter' && (
+              <SalesCounterPage
+                operatorName={operatorName}
+                warehouses={warehouses}
+                inventory={inventory}
+                salesOrders={salesOrders}
+                onMutated={handleMutated}
+              />
+            )}
+
+            {activeTab === 'staff-replenish' && (
+              <StaffReplenishmentPage
+                operatorName={operatorName}
+                warehouses={warehouses}
+                products={products}
+                suppliers={suppliers}
+                suggestions={suggestions}
+                purchaseRequests={purchaseRequests}
+                onMutated={handleMutated}
+              />
+            )}
+
+            {activeTab === 'supplier-portal' && (
+              <SupplierPortalPage
+                operatorName={operatorName}
+                suppliers={suppliers}
                 onMutated={handleMutated}
               />
             )}

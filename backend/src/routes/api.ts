@@ -22,6 +22,25 @@ import {
   getSupplierPerformanceDetail,
   listSuppliersWithScorecards,
 } from '../services/supplierService.js';
+import {
+  CSV_TEMPLATES,
+  importInitialBundle,
+  parseCsvPayloadToBundle,
+  resetAllOperationalData,
+  type TemplateKind,
+} from '../services/importService.js';
+import { createCustomerOrder, listCustomerOrders } from '../services/salesOrderService.js';
+import {
+  convertRequestToPo,
+  createPurchaseRequest,
+  listPurchaseRequests,
+  rejectPurchaseRequest,
+  upsertManualReorderPolicy,
+} from '../services/requisitionService.js';
+import {
+  listSupplierPortalOrders,
+  submitSupplierDispatch,
+} from '../services/supplierPortalService.js';
 
 export const apiRouter = Router();
 
@@ -609,4 +628,276 @@ apiRouter.get('/health/details', async (_req, res) => {
     database: dbOk ? 'up' : 'down',
     mlService: mlOk ? 'up' : 'down',
   });
+});
+
+// ---------------------------------------------------------------------------
+// Initial User Data Upload, Templates & Workspace Reset
+// ---------------------------------------------------------------------------
+apiRouter.get('/import/template/:kind', (req, res, next) => {
+  const kind = req.params.kind as TemplateKind;
+  if (!(kind in CSV_TEMPLATES)) {
+    next(new ValidationError(`Unknown template "${req.params.kind}". Use warehouses, suppliers, inventory, or sales.`));
+    return;
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="stockpilot-${kind}-template.csv"`);
+  res.send(CSV_TEMPLATES[kind]);
+});
+
+const importCsvSchema = z.object({
+  warehousesCsv: z.string().optional(),
+  suppliersCsv: z.string().optional(),
+  inventoryCsv: z.string().optional(),
+  salesCsv: z.string().optional(),
+  runForecasts: z.boolean().optional(),
+});
+
+apiRouter.post('/import/csv', async (req, res, next) => {
+  try {
+    const body = parseBody(importCsvSchema, req.body);
+    const bundle = parseCsvPayloadToBundle(body);
+    if (body.runForecasts !== undefined) {
+      bundle.runForecasts = body.runForecasts;
+    }
+    const result = await importInitialBundle(bundle);
+    await processPendingOutboxEvents(10);
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const importBundleSchema = z.object({
+  warehouses: z
+    .array(
+      z.object({
+        code: z.string().min(1),
+        name: z.string().min(1),
+        city: z.string().min(1),
+        state: z.string().min(1),
+        capacityUnits: z.number().int().positive().optional(),
+      }),
+    )
+    .optional(),
+  suppliers: z
+    .array(
+      z.object({
+        code: z.string().min(1),
+        name: z.string().min(1),
+        contactEmail: z.string().email(),
+        phone: z.string().min(3),
+        city: z.string().min(1),
+        paymentTermsDays: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .optional(),
+  inventory: z
+    .array(
+      z.object({
+        sku: z.string().min(1),
+        name: z.string().min(1),
+        category: z.string().min(1),
+        unitOfMeasure: z.string().optional(),
+        unitCost: z.number().nonnegative(),
+        sellingPrice: z.number().nonnegative(),
+        shelfLifeDays: z.number().int().positive().nullable().optional(),
+        abcClass: z.enum(['A', 'B', 'C']).optional(),
+        warehouseCode: z.string().optional(),
+        batchNumber: z.string().optional(),
+        expiryDate: z.string().nullable().optional(),
+        openingQty: z.number().int().nonnegative().optional(),
+        supplierCode: z.string().optional(),
+        promisedLeadTimeDays: z.number().int().positive().optional(),
+        moq: z.number().int().positive().optional(),
+        packSize: z.number().int().positive().optional(),
+      }),
+    )
+    .optional(),
+  sales: z
+    .array(
+      z.object({
+        sku: z.string().min(1),
+        warehouseCode: z.string().min(1),
+        saleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        quantitySold: z.number().int().nonnegative(),
+        wasStockout: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  runForecasts: z.boolean().optional(),
+});
+
+apiRouter.post('/import/bundle', async (req, res, next) => {
+  try {
+    const body = parseBody(importBundleSchema, req.body);
+    const result = await importInitialBundle(body);
+    await processPendingOutboxEvents(10);
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+apiRouter.delete('/admin/reset', async (_req, res, next) => {
+  try {
+    await resetAllOperationalData();
+    res.json({ reset: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Sales Counter (Customer / POS Orders)
+// ---------------------------------------------------------------------------
+apiRouter.get('/sales-orders', async (req, res, next) => {
+  try {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 40)));
+    const orders = await listCustomerOrders(limit);
+    res.json({ orders });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const createCustomerOrderSchema = z.object({
+  warehouseId: z.string().uuid(),
+  customerName: z.string().min(1).max(120),
+  customerContact: z.string().max(80).optional(),
+  channel: z.enum(['POS', 'B2B', 'ONLINE']).default('POS'),
+  createdBy: z.string().max(80).optional(),
+  idempotencyKey: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().int().positive(),
+        unitPrice: z.number().nonnegative().optional(),
+      }),
+    )
+    .min(1),
+});
+
+apiRouter.post('/sales-orders', async (req, res, next) => {
+  try {
+    const body = parseBody(createCustomerOrderSchema, req.body);
+    const order = await createCustomerOrder(body);
+    await processPendingOutboxEvents(10);
+    res.status(201).json({ order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Warehouse / Store Staff Manual Reorder Policies & Purchase Requests
+// ---------------------------------------------------------------------------
+apiRouter.get('/purchase-requests', async (req, res, next) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const requests = await listPurchaseRequests(status);
+    res.json({ requests });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const createPurchaseRequestSchema = z.object({
+  warehouseId: z.string().uuid(),
+  preferredSupplierId: z.string().uuid().nullable().optional(),
+  requestedBy: z.string().min(1).max(80),
+  priority: z.enum(['URGENT', 'NORMAL']).default('NORMAL'),
+  notes: z.string().max(300).optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        requestedQty: z.number().int().positive(),
+        reason: z.string().max(200).optional(),
+      }),
+    )
+    .min(1),
+});
+
+apiRouter.post('/purchase-requests', async (req, res, next) => {
+  try {
+    const body = parseBody(createPurchaseRequestSchema, req.body);
+    const requestRow = await createPurchaseRequest(body);
+    res.status(201).json({ request: requestRow });
+  } catch (err) {
+    next(err);
+  }
+});
+
+apiRouter.post('/purchase-requests/:id/convert', async (req, res, next) => {
+  try {
+    const supplierId = typeof req.body?.supplierId === 'string' ? req.body.supplierId : undefined;
+    const actor = typeof req.body?.actor === 'string' ? req.body.actor : 'manager';
+    const result = await convertRequestToPo(req.params.id, supplierId, actor);
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+apiRouter.post('/purchase-requests/:id/reject', async (req, res, next) => {
+  try {
+    const requestRow = await rejectPurchaseRequest(req.params.id);
+    res.json({ request: requestRow });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const manualPolicySchema = z.object({
+  productId: z.string().uuid(),
+  warehouseId: z.string().uuid(),
+  preferredSupplierId: z.string().uuid().nullable().optional(),
+  safetyStock: z.number().int().nonnegative(),
+  reorderPoint: z.number().int().nonnegative(),
+  suggestedOrderQty: z.number().int().nonnegative(),
+  actor: z.string().max(80).optional(),
+  notes: z.string().max(300).optional(),
+});
+
+apiRouter.put('/reorder-policies/manual', async (req, res, next) => {
+  try {
+    const body = parseBody(manualPolicySchema, req.body);
+    const recommendation = await upsertManualReorderPolicy(body);
+    res.json({ recommendation });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Supplier Portal (External Vendor Order View & Dispatch ASN)
+// ---------------------------------------------------------------------------
+apiRouter.get('/supplier-portal/:supplierId/orders', async (req, res, next) => {
+  try {
+    const data = await listSupplierPortalOrders(req.params.supplierId);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const dispatchSchema = z.object({
+  purchaseOrderId: z.string().uuid(),
+  supplierId: z.string().uuid(),
+  carrierName: z.string().min(1).max(120),
+  trackingNumber: z.string().min(1).max(120),
+  estimatedArrivalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dispatchedBy: z.string().max(80).optional(),
+  notes: z.string().max(300).optional(),
+});
+
+apiRouter.post('/supplier-portal/dispatch', async (req, res, next) => {
+  try {
+    const body = parseBody(dispatchSchema, req.body);
+    const dispatch = await submitSupplierDispatch(body);
+    res.status(201).json({ dispatch });
+  } catch (err) {
+    next(err);
+  }
 });
