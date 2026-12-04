@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BellRing,
+  Boxes,
+  Cpu,
+  LayoutDashboard,
+  Package,
+  RefreshCw,
+  ShoppingCart,
+  Truck,
+} from 'lucide-react';
+import { api } from './api/client';
+import { StatusBadge } from './components/StatusBadge';
+import { ThemeToggle } from './components/ThemeToggle';
+import { ForecastingPage } from './pages/ForecastingPage';
+import { InventoryPage } from './pages/InventoryPage';
+import { OverviewPage } from './pages/OverviewPage';
+import { ProcurementPage } from './pages/ProcurementPage';
+import { SuppliersAlertsPage } from './pages/SuppliersAlertsPage';
+import type {
+  AlertItem,
+  CentralizedInventoryItem,
+  DashboardSummary,
+  DeadStockFinding,
+  DemandForecast,
+  InventoryBatch,
+  Product,
+  PurchaseOrder,
+  ReorderSuggestion,
+  StockMovement,
+  SupplierScorecard,
+  SystemHealth,
+  Warehouse,
+} from './types/api';
+
+type NavTab = 'overview' | 'inventory' | 'forecasting' | 'procurement' | 'suppliers';
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [horizon, setHorizon] = useState<number>(30);
+  const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [inventory, setInventory] = useState<CentralizedInventoryItem[]>([]);
+  const [batches, setBatches] = useState<InventoryBatch[]>([]);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [forecasts, setForecasts] = useState<DemandForecast[]>([]);
+  const [suggestions, setSuggestions] = useState<ReorderSuggestion[]>([]);
+  const [deadStock, setDeadStock] = useState<DeadStockFinding[]>([]);
+  const [deadStockCapital, setDeadStockCapital] = useState(0);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierScorecard[]>([]);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+
+  const [transferPrefill, setTransferPrefill] = useState<{
+    productId: string;
+    fromWarehouseId: string;
+    toWarehouseId: string;
+    quantity: number;
+  } | null>(null);
+
+  const loadAll = useCallback(async (selectedHorizon = horizon) => {
+    setConnectionError(null);
+    try {
+      const [
+        healthRes,
+        sumRes,
+        whRes,
+        prodRes,
+        invRes,
+        batchRes,
+        movRes,
+        fcRes,
+        sugRes,
+        poRes,
+        supRes,
+        alRes,
+      ] = await Promise.all([
+        api.getHealth().catch(() => ({ status: 'error' as const, database: 'down' as const, mlService: 'down' as const })),
+        api.getDashboardSummary(),
+        api.getWarehouses(),
+        api.getProducts(),
+        api.getInventory(),
+        api.getBatches(),
+        api.getMovements(75),
+        api.getForecasts(selectedHorizon),
+        api.getReorderSuggestions(false),
+        api.getPurchaseOrders(),
+        api.getSuppliers(),
+        api.getAlerts(),
+      ]);
+
+      setHealth(healthRes);
+      setSummary(sumRes);
+      setWarehouses(whRes.warehouses);
+      setProducts(prodRes.products);
+      setInventory(invRes.items);
+      setBatches(batchRes.batches);
+      setMovements(movRes.movements);
+      setForecasts(fcRes.forecasts);
+      setSuggestions(sugRes.suggestions);
+      setPurchaseOrders(poRes.purchaseOrders);
+      setSuppliers(supRes.suppliers);
+      setAlerts(alRes.alerts);
+
+      // Dead-stock analyzer depends on Python ML service; keep graceful if ML is offline.
+      try {
+        const dsRes = await api.getDeadStock();
+        setDeadStock(dsRes.findings);
+        setDeadStockCapital(dsRes.total_locked_capital);
+      } catch {
+        setDeadStock([]);
+        setDeadStockCapital(0);
+      }
+    } catch (err) {
+      setConnectionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach StockPilot API on http://localhost:4000.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [horizon]);
+
+  useEffect(() => {
+    loadAll(horizon);
+  }, [loadAll, horizon]);
+
+  const handleMutated = async (message: string) => {
+    setNotice(message);
+    await loadAll(horizon);
+  };
+
+  const handleRefreshForecasts = async () => {
+    setBusyAction('forecast');
+    setNotice(null);
+    try {
+      const res = await api.refreshForecasts();
+      await handleMutated(
+        `ML forecast refresh completed for ${res.persistedCount} SKU-warehouse pairs.`,
+      );
+    } catch (err) {
+      setConnectionError(err instanceof Error ? err.message : 'ML forecast refresh failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAutoGeneratePos = async () => {
+    setBusyAction('autopo');
+    setNotice(null);
+    try {
+      const res = await api.autoGeneratePurchaseOrders();
+      await handleMutated(
+        res.createdOrders.length > 0
+          ? `Drafted ${res.createdOrders.length} supplier PO(s) covering ${res.itemsCount} SKU(s).`
+          : 'No new draft POs needed — open orders already cover SKUs below ROP.',
+      );
+    } catch (err) {
+      setConnectionError(err instanceof Error ? err.message : 'Auto PO generation failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleScanAlerts = async () => {
+    setBusyAction('alerts');
+    setNotice(null);
+    try {
+      const res = await api.scanAlerts();
+      await handleMutated(
+        `Alert scan finished: ${res.createdOrActive} active, ${res.resolved} resolved.`,
+      );
+    } catch (err) {
+      setConnectionError(err instanceof Error ? err.message : 'Alert scan failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const openAlertsCount = alerts.filter((a) => a.status !== 'RESOLVED').length;
+
+  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }> = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'inventory', label: 'Inventory & Ledger', icon: Boxes },
+    { id: 'forecasting', label: 'ML Forecasts & Dead Stock', icon: Cpu },
+    { id: 'procurement', label: 'Purchase Orders', icon: ShoppingCart },
+    { id: 'suppliers', label: 'Suppliers & Alerts', icon: Truck, badge: openAlertsCount || undefined },
+  ];
+
+  const pageTitle = navItems.find((n) => n.id === activeTab)?.label ?? 'StockPilot';
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar" aria-label="Primary navigation">
+        <div className="brand-lockup">
+          <div className="brand-mark" aria-hidden="true">
+            <Package size={20} />
+          </div>
+          <div>
+            <p className="brand-title">StockPilot</p>
+            <p className="brand-sub">MSME Supply Chain BI</p>
+          </div>
+        </div>
+
+        <nav aria-label="Workspace sections">
+          <ul className="nav-list">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className="nav-btn"
+                    aria-current={activeTab === item.id ? 'page' : undefined}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span>{item.label}</span>
+                    {item.badge ? <span className="nav-badge">{item.badge}</span> : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div className="sidebar-footer">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="hint">DB / ML Health</span>
+            <StatusBadge
+              tone={health?.status === 'ok' ? 'ok' : health?.status === 'degraded' ? 'warn' : 'danger'}
+              label={
+                health?.status === 'ok'
+                  ? 'All Online'
+                  : health?.status === 'degraded'
+                    ? 'ML Offline'
+                    : 'Offline'
+              }
+            />
+          </div>
+          <ThemeToggle />
+        </div>
+      </aside>
+
+      <header className="topbar">
+        <h1 className="topbar-title">{pageTitle}</h1>
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setActiveTab('suppliers')}
+            aria-label={`View ${openAlertsCount} open alerts`}
+          >
+            <BellRing size={15} aria-hidden="true" />
+            <span>{openAlertsCount} Alerts</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={loading}
+            onClick={() => loadAll(horizon)}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="main-content">
+        {connectionError && (
+          <div className="banner banner-danger" role="alert">
+            <div>
+              <strong>Backend API Unavailable:</strong> {connectionError} Start PostgreSQL (`docker compose up -d postgres`), Python ML (`uvicorn app.main:app --port 8000`), and Node API (`npm run dev`).
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => loadAll(horizon)}>
+              Retry Connection
+            </button>
+          </div>
+        )}
+
+        {notice && (
+          <div className="banner banner-ok" role="status">
+            <span>{notice}</span>
+            <button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <section className="card" aria-busy="true">
+            <p>Loading StockPilot inventory and supply chain telemetry...</p>
+          </section>
+        ) : (
+          <>
+            {activeTab === 'overview' && (
+              <OverviewPage
+                summary={summary}
+                warehouses={warehouses}
+                suggestions={suggestions}
+                alerts={alerts}
+                busyAction={busyAction}
+                onRefreshForecasts={handleRefreshForecasts}
+                onAutoGeneratePos={handleAutoGeneratePos}
+                onScanAlerts={handleScanAlerts}
+                onNavigate={(t) => setActiveTab(t)}
+              />
+            )}
+
+            {activeTab === 'inventory' && (
+              <InventoryPage
+                inventory={inventory}
+                batches={batches}
+                movements={movements}
+                warehouses={warehouses}
+                products={products}
+                initialTransferPrefill={transferPrefill}
+                onClearPrefill={() => setTransferPrefill(null)}
+                onMutated={handleMutated}
+              />
+            )}
+
+            {activeTab === 'forecasting' && (
+              <ForecastingPage
+                forecasts={forecasts}
+                suggestions={suggestions}
+                deadStock={deadStock}
+                deadStockCapital={deadStockCapital}
+                horizon={horizon}
+                busyAction={busyAction}
+                onChangeHorizon={(h) => setHorizon(h)}
+                onRefreshForecasts={handleRefreshForecasts}
+                onRebalanceTransfer={(finding) => {
+                  if (!finding.transfer_target_warehouse_id) return;
+                  setTransferPrefill({
+                    productId: finding.product_id,
+                    fromWarehouseId: finding.warehouse_id,
+                    toWarehouseId: finding.transfer_target_warehouse_id,
+                    quantity: finding.suggested_transfer_qty,
+                  });
+                  setActiveTab('inventory');
+                }}
+              />
+            )}
+
+            {activeTab === 'procurement' && (
+              <ProcurementPage
+                purchaseOrders={purchaseOrders}
+                suppliers={suppliers}
+                warehouses={warehouses}
+                products={products}
+                busyAction={busyAction}
+                onAutoGeneratePos={handleAutoGeneratePos}
+                onMutated={handleMutated}
+              />
+            )}
+
+            {activeTab === 'suppliers' && (
+              <SuppliersAlertsPage
+                suppliers={suppliers}
+                alerts={alerts}
+                busyAction={busyAction}
+                onScanAlerts={handleScanAlerts}
+                onMutated={handleMutated}
+              />
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;
