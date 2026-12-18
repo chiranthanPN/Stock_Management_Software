@@ -2,6 +2,8 @@
 
 StockPilot helps small and medium businesses (MSMEs) decide **what to purchase, when to purchase it, and how much stock to maintain** across multiple warehouses—preventing both working-capital lockup (overstock/dead stock) and lost sales (stockouts).
 
+> For complete architecture diagrams, end-to-end workflows, ML formulas, DB schema ER diagram, and API specs, see [docs/WORKFLOW_AND_DOCUMENTATION.md](docs/WORKFLOW_AND_DOCUMENTATION.md).
+
 ---
 
 ## Architecture
@@ -10,8 +12,8 @@ StockPilot helps small and medium businesses (MSMEs) decide **what to purchase, 
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL 16** | `docker-compose.yml` | `5432` | ACID stock ledger, multi-warehouse FEFO batches, POs, GRNs, forecasts, alerts, transactional outbox |
 | **Python ML Service** | `ml-service/` | `8000` | FastAPI + Scikit-learn (`HistGradientBoosting`, `RandomForest`, `Ridge`, `Croston-SBA`), Safety Stock, ROP, EOQ, dead-stock analysis |
-| **Node.js + TS API** | `backend/` | `4000` | Express REST API, row-level locking (`FOR UPDATE` + advisory locks), CSV onboarding, PO lifecycle, outbox worker |
-| **React + TS UI** | `frontend/` | `5173` | Role-based command center: Manager BI, Initial CSV/Manual Upload, Sales Counter, Warehouse Staff, Supplier Portal |
+| **Node.js + JS API** | `backend/` | `4000` | Express REST API, row-level locking (`FOR UPDATE` + advisory locks), CSV onboarding, PO lifecycle, outbox worker |
+| **React + JS UI** | `frontend/` | `5173` | Role-based command center: Manager BI, Initial CSV/Manual Upload, Sales Counter, Warehouse Staff, Supplier Portal |
 
 ---
 
@@ -52,7 +54,7 @@ Press `Ctrl+C` in that terminal to cleanly stop all services.
 | `python run.py --open` | Start full stack and automatically open `http://localhost:5173` |
 | `python run.py --seed` | Populate sample MSME retail/FMCG data (3 warehouses, 4 suppliers, 14 SKUs, 180d sales) and run ML forecasts |
 | `python run.py --skip-db` | Skip Docker PostgreSQL startup and connect to the `DATABASE_URL` configured in `.env` |
-| `python run.py --test` | Run Python `pytest`, Node.js `tsc` + `vitest`, and React `tsc`/`vite build` + `vitest` |
+| `python run.py --test` | Run Python `pytest`, Node.js syntax check + `vitest`, and React `vite build` + `vitest` |
 
 ---
 
@@ -189,8 +191,8 @@ Or run individually:
 # Python ML service tests
 .\ml-service\.venv\Scripts\python.exe -m pytest -v ml-service
 
-# Node.js backend build & tests (ensure PostgreSQL is running for live DB integration assertions)
-npm.cmd --prefix backend run build
+# Node.js backend syntax check & tests (ensure PostgreSQL is running for live DB integration assertions)
+npm.cmd --prefix backend run check
 npm.cmd --prefix backend test
 
 # React frontend build & tests

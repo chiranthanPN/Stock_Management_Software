@@ -165,9 +165,14 @@ def _select_and_forecast(
     X_train, X_val = X_all[:-val_size], X_all[-val_size:]
     y_train, y_val = y_all[:-val_size], y_all[-val_size:]
 
+    hgb_min_leaf = min(20, max(2, len(X_train) // 4))
     candidates: dict[str, Any] = {
         "hist_gradient_boosting": HistGradientBoostingRegressor(
-            max_depth=4, learning_rate=0.08, max_iter=80, random_state=42
+            max_depth=4,
+            learning_rate=0.08,
+            max_iter=80,
+            min_samples_leaf=hgb_min_leaf,
+            random_state=42,
         ),
         "random_forest": RandomForestRegressor(
             n_estimators=60, max_depth=8, min_samples_leaf=2, random_state=42, n_jobs=1
@@ -295,6 +300,9 @@ def compute_inventory_policy(
             "pack_size": item.pack_size,
             "shelf_life_cap": shelf_life_cap,
             "shelf_life_capped": shelf_life_capped,
+            "moq_exceeded_shelf_life": bool(
+                shelf_life_capped and shelf_life_cap is not None and item.moq > shelf_life_cap
+            ),
         },
     )
 
@@ -303,7 +311,8 @@ def run_forecast_batch(
     items: list[SkuWarehouseInput],
     horizons: list[int],
 ) -> tuple[list[ItemForecastOutput], dict[str, Any]]:
-    max_h = max(horizons) if horizons else 30
+    valid_horizons = sorted({h for h in horizons if h > 0}) or [30]
+    max_h = max(valid_horizons)
     results: list[ItemForecastOutput] = []
     model_counts: dict[str, int] = {}
     reorder_count = 0
@@ -314,7 +323,7 @@ def run_forecast_batch(
         model_counts[model_name] = model_counts.get(model_name, 0) + 1
 
         horizon_outputs: list[HorizonForecast] = []
-        for h in horizons:
+        for h in valid_horizons:
             slice_preds = daily_preds[:h]
             total_pred = float(np.sum(slice_preds))
             avg_daily = total_pred / h if h > 0 else 0.0

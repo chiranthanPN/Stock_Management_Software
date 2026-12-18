@@ -252,8 +252,8 @@ def run_all_tests() -> int:
     log("test", "Running Python ML service tests (pytest)...")
     run_sync([str(VENV_PYTHON), "-m", "pytest", "-v"], cwd=ML_DIR)
 
-    log("test", "Building & testing Node.js backend...")
-    run_sync([NPM_BIN, "--prefix", str(BACKEND_DIR), "run", "build"])
+    log("test", "Checking & testing Node.js backend...")
+    run_sync([NPM_BIN, "--prefix", str(BACKEND_DIR), "run", "check"])
     run_sync([NPM_BIN, "--prefix", str(BACKEND_DIR), "test"])
 
     log("test", "Building & testing React frontend...")
@@ -316,7 +316,7 @@ def main() -> int:
             log("runner", "Using existing PostgreSQL data (pass --seed to reset with sample data).")
 
         # 3. Start Node.js API server.
-        log("runner", "Starting Node.js TypeScript API on :4000...")
+        log("runner", "Starting Node.js JavaScript API on :4000...")
         api_proc = start_service([NPM_BIN, "--prefix", str(BACKEND_DIR), "run", "dev"], cwd=BACKEND_DIR, prefix="api")
         processes.append(("backend-api", api_proc))
         wait_for_http("http://127.0.0.1:4000/health", "Backend API", proc=api_proc)
