@@ -368,7 +368,7 @@ export function ProcurementPage({ purchaseOrders, purchaseRequests, suppliers, w
                       {item.sku} — {item.product_name} (Remaining:{' '}
                       {Math.max(0, item.ordered_qty - item.received_qty)})
                     </legend>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 185px), 1fr))', gap: '0.6rem' }}>
                       <div className="field" style={{ minInlineSize: 0 }}>
                         <label htmlFor={`acc-${item.id}`}>Accepted Qty</label>
                         <input id={`acc-${item.id}`} type="number" min={0} required value={entry.acceptedQty} onChange={(e) => setGrnLines((prev) => ({

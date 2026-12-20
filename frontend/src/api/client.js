@@ -1,4 +1,5 @@
-const BASE = '/api/v1';
+const origin = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '');
+const BASE = `${origin}/api/v1`;
 export class ApiClientError extends Error {
     status;
     details;

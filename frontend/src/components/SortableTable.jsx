@@ -26,6 +26,7 @@ export function SortableTable({ caption, rows, rowKey, columns, emptyMessage = '
             return factor * collator.compare(String(va), String(vb));
         });
     }, [rows, columns, sortCol, sortDir]);
+    const sortable = columns.filter((col) => col.sortValue);
     const handleSort = (col) => {
         if (!col.sortValue)
             return;
@@ -39,6 +40,20 @@ export function SortableTable({ caption, rows, rowKey, columns, emptyMessage = '
         {statusMsg}
       </div>
       <div className="table-wrapper" role="region" aria-labelledby={captionId} tabIndex={0}>
+        {sortable.length > 0 && rows.length > 0 && (
+          <div className="card-sort field">
+            <label htmlFor={captionId + '-sort'}>Sort by</label>
+            <select id={captionId + '-sort'} value={sortCol ?? ''}
+              onChange={(event) => handleSort(sortable.find((col) => col.key === event.target.value))}>
+              <option disabled value="">Choose column</option>
+              {sortable.map((col) => <option key={col.key} value={col.key}>{col.label}</option>)}
+            </select>
+            <button type="button" className="btn" disabled={!sortCol}
+              aria-label="Reverse sort order" onClick={() => handleSort(sortable.find((col) => col.key === sortCol))}>
+              {sortDir === 'ascending' ? '↑ Asc' : '↓ Desc'}
+            </button>
+          </div>
+        )}
         <table className="data-table">
           <caption id={captionId}>{caption}</caption>
           <thead>
@@ -60,7 +75,8 @@ export function SortableTable({ caption, rows, rowKey, columns, emptyMessage = '
                 <td colSpan={columns.length}>{emptyMessage}</td>
               </tr>) : (sortedRows.map((row) => (<tr key={rowKey(row)}>
                   {columns.map((col) => (<td key={col.key} className={col.align === 'end' ? 'num' : undefined}>
-                      {col.render(row)}
+                      <span className="cell-label" aria-hidden="true">{col.label}</span>
+                      <div className="cell-value">{col.render(row)}</div>
                     </td>))}
                 </tr>)))}
           </tbody>

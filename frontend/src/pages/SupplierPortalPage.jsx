@@ -81,7 +81,7 @@ export function SupplierPortalPage({ operatorName, suppliers, onMutated, }) {
               Suppliers view approved/sent Purchase Orders addressed to them and submit shipment tracking (ASN) and updated ETAs.
             </p>
           </div>
-          <div className="field" style={{ minInlineSize: '250px' }}>
+          <div className="field" style={{ minInlineSize: 'min(100%, 250px)' }}>
             <label htmlFor="sp-sup-select">Acting as Supplier</label>
             <select id="sp-sup-select" value={activeSupplierId} onChange={(e) => setSupplierId(e.target.value)}>
               {suppliers.length === 0 ? (<option value="">No suppliers available</option>) : (suppliers.map((s) => (<option key={s.id} value={s.id}>

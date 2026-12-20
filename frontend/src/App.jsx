@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BellRing, Boxes, ClipboardList, Cpu, LayoutDashboard, Package, RefreshCw, ShoppingBag, ShoppingCart, Truck, UploadCloud, UserCheck, } from 'lucide-react';
+import { useCallback, useRef, useEffect, useState } from 'react';
+import { Menu, X, BellRing, Boxes, ClipboardList, Cpu, LayoutDashboard, Package, RefreshCw, ShoppingBag, ShoppingCart, Truck, UploadCloud, UserCheck, } from 'lucide-react';
 import { api } from './api/client';
 import { StatusBadge } from './components/StatusBadge';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -13,6 +13,12 @@ import { StaffReplenishmentPage } from './pages/StaffReplenishmentPage';
 import { SupplierPortalPage } from './pages/SupplierPortalPage';
 import { SuppliersAlertsPage } from './pages/SuppliersAlertsPage';
 export function App() {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuButton = useRef(null);
+    const closeMenu = () => {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+    };
     const [role, setRole] = useState('manager');
     const [operatorName, setOperatorName] = useState('Operations Lead');
     const [activeTab, setActiveTab] = useState('overview');
@@ -78,7 +84,7 @@ export function App() {
         catch (err) {
             setConnectionError(err instanceof Error
                 ? err.message
-                : 'Unable to reach StockPilot API on http://localhost:4000.');
+                : 'Unable to reach StockPilot API.');
         }
         finally {
             setLoading(false);
@@ -192,8 +198,37 @@ export function App() {
     };
     const navItems = navByRole[role];
     const pageTitle = navItems.find((n) => n.id === activeTab)?.label ?? 'StockPilot';
-    return (<div className="app-shell">
-      <aside className="sidebar" aria-label="Primary navigation">
+    return (<div className="app-shell" onKeyDown={(event) => {
+        if (menuOpen && event.key === 'Escape') closeMenu();
+    }}>
+      <header className="topbar">
+        <button type="button" className="btn menu-toggle" aria-controls="workspace-menu"
+          aria-expanded={menuOpen} aria-label="Workspace menu" ref={menuButton}
+          onClick={() => setMenuOpen(!menuOpen)}>
+          {menuOpen ? <X aria-hidden="true"/> : <Menu aria-hidden="true"/>}
+        </button>
+        <h1 className="topbar-title">{pageTitle}</h1>
+        <div className="topbar-actions">
+          <span className="badge">
+            <UserCheck size={14} aria-hidden="true"/>
+            <span>{operatorName || role}</span>
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => {
+            setRole('manager');
+            setActiveTab('suppliers');
+            setMenuOpen(false);
+        }} aria-label={`View ${openAlertsCount} open alerts`}>
+            <BellRing size={15} aria-hidden="true"/>
+            <span>{openAlertsCount} Alerts</span>
+          </button>
+          <button type="button" className="btn btn-sm" aria-label="Refresh" disabled={loading} onClick={() => loadAll(horizon)}>
+            <RefreshCw size={15} aria-hidden="true"/>
+            <span>Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      <aside id="workspace-menu" data-open={menuOpen} className="sidebar" aria-label="Primary navigation">
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true">
             <Package size={20}/>
@@ -232,7 +267,10 @@ export function App() {
             {navItems.map((item) => {
             const Icon = item.icon;
             return (<li key={item.id}>
-                  <button type="button" className="nav-btn" aria-current={activeTab === item.id ? 'page' : undefined} onClick={() => setActiveTab(item.id)}>
+                  <button type="button" className="nav-btn" aria-current={activeTab === item.id ? 'page' : undefined} onClick={() => {
+                      setActiveTab(item.id);
+                      closeMenu();
+                  }}>
                     <Icon size={17} aria-hidden="true"/>
                     <span>{item.label}</span>
                     {item.badge ? <span className="nav-badge">{item.badge}</span> : null}
@@ -255,31 +293,10 @@ export function App() {
         </div>
       </aside>
 
-      <header className="topbar">
-        <h1 className="topbar-title">{pageTitle}</h1>
-        <div className="topbar-actions">
-          <span className="badge">
-            <UserCheck size={14} aria-hidden="true"/>
-            <span>{operatorName || role}</span>
-          </span>
-          <button type="button" className="btn btn-sm" onClick={() => {
-            setRole('manager');
-            setActiveTab('suppliers');
-        }} aria-label={`View ${openAlertsCount} open alerts`}>
-            <BellRing size={15} aria-hidden="true"/>
-            <span>{openAlertsCount} Alerts</span>
-          </button>
-          <button type="button" className="btn btn-sm" disabled={loading} onClick={() => loadAll(horizon)}>
-            <RefreshCw size={15} aria-hidden="true"/>
-            <span>Refresh</span>
-          </button>
-        </div>
-      </header>
-
       <main className="main-content">
         {connectionError && (<div className="banner banner-danger" role="alert">
             <div>
-              <strong>Backend API Unavailable:</strong> {connectionError} Start PostgreSQL (`docker compose up -d postgres`), Python ML (`uvicorn app.main:app --port 8000`), and Node API (`npm run dev`).
+              <strong>Backend API Unavailable:</strong> {connectionError} Check your connection and try again.
             </div>
             <button type="button" className="btn btn-sm" onClick={() => loadAll(horizon)}>
               Retry Connection

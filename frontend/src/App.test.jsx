@@ -117,11 +117,21 @@ describe('StockPilot Frontend App', () => {
             expect(screen.getByText('Total Inventory Value')).toBeInTheDocument();
         });
         expect(screen.getByText('All Online')).toBeInTheDocument();
+        const menu = screen.getByRole('button', { name: 'Workspace menu' });
+        expect(menu).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(menu);
+        expect(menu).toHaveAttribute('aria-expanded', 'true');
         fireEvent.click(screen.getByRole('button', { name: /Inventory & Ledger/i }));
         await waitFor(() => {
             expect(screen.getByText('BEV-101')).toBeInTheDocument();
         });
+        expect(menu).toHaveAttribute('aria-expanded', 'false');
+        const sort = screen.getByLabelText('Sort by');
+        const sku = Array.from(sort.options).find(option => option.text === 'SKU');
+        fireEvent.change(sort, { target: { value: sku.value } });
+        fireEvent.click(screen.getByRole('button', { name: 'Reverse sort order' }));
         const skuSortBtn = screen.getByRole('button', { name: /SKU/i });
+        expect(skuSortBtn.closest('th')).toHaveAttribute('aria-sort', 'descending');
         fireEvent.click(skuSortBtn);
         expect(skuSortBtn.closest('th')).toHaveAttribute('aria-sort', 'ascending');
         fireEvent.click(screen.getByRole('button', { name: /Record Movement/i }));

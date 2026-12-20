@@ -232,7 +232,7 @@ export function ImportDataPage({ warehouses, suppliers, onMutated }) {
         </div>
 
         <form onSubmit={handleCsvImport}>
-          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))' }}>
             {csvSlots.map((slot) => (<div key={slot.kind} style={{
                 border: '1px solid var(--border)',
                 borderRadius: '10px',
