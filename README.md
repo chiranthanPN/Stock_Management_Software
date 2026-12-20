@@ -6,6 +6,11 @@ StockPilot helps small and medium businesses (MSMEs) decide **what to purchase, 
 
 ---
 
+## Development resources
+
+- [Developer guide and feature roadmap](docs/DEVELOPER_GUIDE.md)
+- [Android installation and API configuration](frontend/MOBILE.md)
+
 ## Architecture
 
 | Component | Path | Port | Responsibilities |
@@ -20,7 +25,7 @@ StockPilot helps small and medium businesses (MSMEs) decide **what to purchase, 
 ## Prerequisites
 
 - **Docker Desktop** (for PostgreSQL 16, or an existing PostgreSQL instance with `--skip-db`)
-- **Node.js** `v20+` (verified on `v24.22.0`)
+- **Node.js** `v22.12+` or `v24` (verified on `v24.22.0`)
 - **Python** `3.10+` (verified on `3.15.0` with `scikit-learn >= 1.9.1`)
 
 ---
